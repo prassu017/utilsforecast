@@ -349,6 +349,36 @@ def test_evaluate_weighted_mean_excludes_missing_metric_values(engine):
 
 
 @pytest.mark.parametrize("engine", ["pandas", "polars"])
+def test_evaluate_weighted_mean_all_missing_cutoff_is_null(engine):
+    # every actual is zero at the first cutoff, so its MAPE is undefined
+    df = pd.DataFrame(
+        {
+            "unique_id": ["a", "b", "a", "b"],
+            "cutoff": [1, 1, 2, 2],
+            "ds": [2, 2, 3, 3],
+            "y": [0.0, 0.0, 4.0, 8.0],
+            "model": [2.0, 3.0, 2.0, 6.0],
+        }
+    )
+    weights = pd.DataFrame({"unique_id": ["a", "b"], "weight": [1, 3]})
+    if engine == "polars":
+        df = pl.from_pandas(df)
+        weights = pl.from_pandas(weights)
+
+    result = evaluate(
+        df=df,
+        metrics=[mape],
+        models=["model"],
+        weights=weights,
+        agg_fn="weighted_mean",
+    )
+
+    scores = nw.from_native(result).sort("cutoff")["model"]
+    assert scores.is_null().to_list() == [True, False]
+    np.testing.assert_allclose(scores.mean(), 0.3125)
+
+
+@pytest.mark.parametrize("engine", ["pandas", "polars"])
 def test_evaluate_weighted_mean_uses_effective_denominator(engine):
     def metric_with_missing(df, models, id_col="unique_id", target_col="y"):
         result = nw.from_native(
